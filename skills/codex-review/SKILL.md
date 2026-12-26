@@ -5,9 +5,12 @@ description: Codex review loop on gpt-6.1-sol via the local CLIProxyAPI. Optiona
 
 # Codex review loop
 
-Codex reviews, you judge and fix. A **round** is one fresh Codex review of the whole
-change, followed by your verdict on every finding and the fixes. The loop ends on a
-**clean** round: no P0, P1, or P2 finding you accept.
+Codex reviews, you judge and fix. A **round** is one fresh Codex review, followed by
+your verdict on every finding and the fixes. Rounds 1 and 2 review the whole change;
+from round 3, each round reviews only the changes since the round before.
+
+The loop ends on a **clean** round. Round 1 is clean when you accept no P0, P1, or P2
+finding. From round 2, a round is clean when you accept no P0 or P1.
 
 ## 1. Pin the change
 
@@ -29,6 +32,13 @@ When the invocation asks for it (for example `/codex-review simplify`), run the
 round. Clean-up then happens once instead of costing review rounds.
 
 ## 3. Run a round
+
+Start each round with a snapshot of the working tree, uncommitted and untracked files
+included, and keep the ID it prints. Round 3 needs the one from round 2:
+
+```bash
+(cd <repo-dir> && export GIT_INDEX_FILE="$(mktemp -d)/index" && git read-tree HEAD && git add -A && git write-tree)
+```
 
 Write the prompt below to a new file in the scratchpad for each round, then run
 `run-codex.sh` from this skill's folder in the background (a round takes several
@@ -68,6 +78,14 @@ edge path or a clear standards breach. P3 is polish.
 End with `Highest: P<n>` or `Highest: none`.
 ```
 
+From round 3, replace the paragraph that starts "The change is" with:
+
+```text
+The change is the fixes since the last round: `git diff <last snapshot> <this snapshot>`.
+The work before them, `git diff $(git merge-base <base> HEAD)`, is already reviewed. Read it
+as context, and report a problem there only when these fixes cause it.
+```
+
 ## 4. Judge every finding
 
 Each finding is a claim. Read the code it names, reproduce it when that is cheap, and
@@ -80,17 +98,18 @@ Done when every finding has a verdict.
 ## 5. Fix, then the next round
 
 Fix every accepted P0–P2 finding, with a regression test where the repo's test setup
-supports one, and run the checks the repo's AGENTS.md names. Then run the next round
-on the whole change, since fixes bring their own bugs, and carry every rejected
+supports one, and run the checks the repo's AGENTS.md names. Unless the round was
+clean, run the next one, since fixes bring their own bugs, and carry every rejected
 finding into its prompt so the loop converges.
 
-Stop on a clean round. After five rounds without one, stop and show the user what is
-still open.
+Stop on a clean round, even when it still gave you P2s to fix. After five rounds
+without one, stop and show the user what is still open.
 
 ## 6. Report
 
-Per round: accepted findings and their fixes, rejected findings and why. Then the open
-P3 findings, left unfixed for the user to decide, and the result of the last checks.
+Per round: accepted findings and their fixes, rejected findings and why. Then the fixes
+made after the last review, which Codex has not seen, the open P3 findings, left
+unfixed for the user to decide, and the result of the last checks.
 
 ## Troubleshooting
 
